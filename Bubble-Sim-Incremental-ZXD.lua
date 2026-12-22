@@ -1,12 +1,10 @@
--- BubbleBoss Tracker v1.6.0
--- Screen Position + Rapid Tap Test
+-- BubbleBoss Tracker v1.6.1
+-- Screen Position Diagnostics
 
-local VERSION = "v1.9.0"
+local VERSION = "v1.6.1"
 
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local VIM = game:GetService("VirtualInputManager")
-
 local Camera = workspace.CurrentCamera
 
 local Rayfield = loadstring(game:HttpGet(
@@ -15,27 +13,25 @@ local Rayfield = loadstring(game:HttpGet(
 
 local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
-    LoadingTitle = "BubbleBoss Tracker",
+    LoadingTitle = "Diagnostics",
     LoadingSubtitle = VERSION,
     ConfigurationSaving = {Enabled = false}
 })
 
 local Main = Window:CreateTab("Main", 4483362458)
-local Aim = Window:CreateTab("Auto-Aim", 4483362458)
 local Settings = Window:CreateTab("Settings", 4483362458)
 
 local running = true
-local autoAim = false
 local autoTap = false
-local aimSpeed = 0.15
-local tapInterval = 0.05
 local inputMethod = "Touch"
+local tapInterval = 0.2
 
-local lastTap = 0
-local touchId = 1
-
-local screenPosition = Vector2.new(0, 0)
-local bubbleVisible = false
+local tapCount = 0
+local lastTap = "None"
+local lastError = "None"
+local screenX, screenY = 0, 0
+local visible = false
+local status = "Searching..."
 
 local function getBubble()
     local boss = workspace:FindFirstChild("BubbleBoss")
@@ -50,87 +46,37 @@ local function getBubble()
     return nil
 end
 
-local function tapScreen(x, y)
-    local success, err = pcall(function()
+local function sendTap(x, y)
+    local ok, err = pcall(function()
         if inputMethod == "Touch" then
-            VIM:SendTouchEvent(touchId, 0, x, y)
-            VIM:SendTouchEvent(touchId, 2, x, y)
+            VIM:SendTouchEvent(1, 0, x, y)
+            task.wait(0.05)
+            VIM:SendTouchEvent(1, 2, x, y)
         else
             VIM:SendMouseButtonEvent(x, y, 0, true, game, 0)
+            task.wait(0.05)
             VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
         end
     end)
 
-    if not success then
-        warn("[BubbleBoss] Tap failed:", err)
+    if ok then
+        tapCount += 1
+        lastTap = string.format("%.0f, %.0f", x, y)
+    else
+        lastError = tostring(err)
     end
 end
 
-RunService.RenderStepped:Connect(function()
-    if not running then return end
-
-    local bubble = getBubble()
-
-    if not bubble then
-        bubbleVisible = false
-        return
-    end
-
-    local pos, visible =
-        Camera:WorldToViewportPoint(bubble.Position)
-
-    bubbleVisible = visible and pos.Z > 0
-
-    if not bubbleVisible then return end
-
-    screenPosition = Vector2.new(pos.X, pos.Y)
-
-    if autoAim then
-        local target = CFrame.lookAt(
-            Camera.CFrame.Position,
-            bubble.Position
-        )
-
-        Camera.CFrame = Camera.CFrame:Lerp(
-            target,
-            aimSpeed
-        )
-    end
-
-    if autoTap and os.clock() - lastTap >= tapInterval then
-        lastTap = os.clock()
-        tapScreen(pos.X, pos.Y)
-    end
-end)
+local diagnostic = Main:CreateParagraph({
+    Title = "Live Diagnostics",
+    Content = "Starting..."
+})
 
 Main:CreateToggle({
-    Name = "Auto-Tap",
+    Name = "Auto-Tap Test",
     CurrentValue = false,
     Callback = function(value)
         autoTap = value
-    end
-})
-
-Main:CreateParagraph({
-    Title = "Target Position",
-    Content = "Waiting for Bubble..."
-})
-
-Aim:CreateToggle({
-    Name = "Auto-Aim",
-    CurrentValue = false,
-    Callback = function(value)
-        autoAim = value
-    end
-})
-
-Aim:CreateSlider({
-    Name = "Aim Speed",
-    Range = {1, 100},
-    Increment = 1,
-    CurrentValue = 15,
-    Callback = function(value)
-        aimSpeed = value / 100
     end
 })
 
@@ -145,25 +91,67 @@ Settings:CreateDropdown({
 
 Settings:CreateSlider({
     Name = "Tap Interval (ms)",
-    Range = {10, 500},
+    Range = {50, 500},
     Increment = 10,
-    CurrentValue = 50,
+    CurrentValue = 200,
     Callback = function(value)
         tapInterval = value / 1000
     end
 })
 
-Settings:CreateParagraph({
-    Title = "Version",
-    Content = VERSION
-})
+local lastTapTime = 0
+local lastUpdate = 0
+
+local connection = RunService.RenderStepped:Connect(function()
+    if not running then return end
+
+    local bubble = getBubble()
+
+    if not bubble then
+        visible = false
+        status = "Bubble not found"
+    else
+        local pos, onScreen =
+            Camera:WorldToViewportPoint(bubble.Position)
+
+        screenX = pos.X
+        screenY = pos.Y
+        visible = onScreen and pos.Z > 0
+        status = visible and "Visible" or "Off-screen"
+
+        if autoTap and visible
+        and os.clock() - lastTapTime >= tapInterval then
+            lastTapTime = os.clock()
+            task.spawn(sendTap, screenX, screenY)
+        end
+    end
+
+    if os.clock() - lastUpdate >= 0.2 then
+        lastUpdate = os.clock()
+
+        diagnostic:Set({
+            Title = "Live Diagnostics",
+            Content = string.format(
+                "Status: %s\nScreen X: %.0f\nScreen Y: %.0f\nVisible: %s\nInput: %s\nTap Count: %d\nLast Tap: %s\nLast Error: %s",
+                status,
+                screenX,
+                screenY,
+                tostring(visible),
+                inputMethod,
+                tapCount,
+                lastTap,
+                lastError
+            )
+        })
+    end
+end)
 
 Settings:CreateButton({
     Name = "Unload Script",
     Callback = function()
         running = false
         autoTap = false
-        autoAim = false
+        connection:Disconnect()
         Rayfield:Destroy()
     end
 })
