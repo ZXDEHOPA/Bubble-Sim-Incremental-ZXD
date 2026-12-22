@@ -1,4 +1,8 @@
--- BubbleBoss Tracker v1.2.0
+
+--[[
+    BubbleBoss Tracker
+    Version: 1.2.0
+]]
 
 local VERSION = "v1.2.0"
 
@@ -6,18 +10,41 @@ local VERSION = "v1.2.0"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local VIM = game:GetService("VirtualInputManager")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 local GuiService = game:GetService("GuiService")
 
-local Camera = workspace.CurrentCamera
+-- Player
+local Player = Players.LocalPlayer
 
 -- Remotes
-local Networker = ReplicatedStorage.Packages.DataService.Networker._remotes
+local Networker = ReplicatedStorage
+    :WaitForChild("Packages")
+    :WaitForChild("DataService")
+    :WaitForChild("Networker")
+    :WaitForChild("_remotes")
 
-local QuestRemote = Networker.SparkleQuestService.RemoteEvent
-local CardRemote = Networker.CardSystem.RemoteEvent
+local QuestRemote = Networker
+    :WaitForChild("SparkleQuestService")
+    :WaitForChild("RemoteEvent")
 
--- Rayfield
+local CardRemote = Networker
+    :WaitForChild("CardSystem")
+    :WaitForChild("RemoteEvent")
+
+-- States
+local running = true
+local autoQuest = false
+local autoShoot = false
+local autoBuyCard = false
+
+local touchId = 1
+local tapBusy = false
+local shootConnection
+
+--------------------------------------------------
+-- RAYFIELD
+--------------------------------------------------
+
 local Rayfield = loadstring(game:HttpGet(
     "https://sirius.menu/rayfield"
 ))()
@@ -26,33 +53,76 @@ local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
     LoadingTitle = "BubbleBoss Tracker",
     LoadingSubtitle = VERSION,
+
     ConfigurationSaving = {
         Enabled = false
-    }
+    },
+
+    Discord = {
+        Enabled = false
+    },
+
+    KeySystem = false
 })
 
--- Tabs
-local MainRealm = Window:CreateTab("Main Realm", 4483362458)
-local SpaceRealm = Window:CreateTab("Space Realm", 4483362458)
-local Setting = Window:CreateTab("Setting", 4483362458)
+--------------------------------------------------
+-- MAIN REALM
+--------------------------------------------------
 
--- States
-local running = true
-local autoQuest = false
-local autoShoot = false
-local autoBuyCard = false
+local MainTab = Window:CreateTab("Main Realm", 4483362458)
 
-local tapInterval = 0.05
-local lastTap = 0
-local touchId = 1
+MainTab:CreateSection("Quest / Sparkle")
 
--- =========================================
+MainTab:CreateToggle({
+    Name = "Auto Start Quest",
+    CurrentValue = false,
+    Flag = "AutoStartQuest",
+
+    Callback = function(Value)
+        autoQuest = Value
+
+        if Value then
+            task.spawn(function()
+                while running and autoQuest do
+                    -- Start quest
+                    pcall(function()
+                        QuestRemote:FireServer("StartQuest")
+                    end)
+
+                    task.wait(0.1)
+
+                    -- Submit quest 15 times
+                    for i = 1, 15 do
+                        if not running or not autoQuest then
+                            break
+                        end
+
+                        pcall(function()
+                            QuestRemote:FireServer("SubmitQuest")
+                        end)
+
+                        task.wait(0.05)
+                    end
+
+                    task.wait(0.1)
+                end
+            end)
+        end
+    end
+})
+
+MainTab:CreateSection("Ancient Bubble")
+
+--------------------------------------------------
 -- BUBBLE DETECTION
--- =========================================
+--------------------------------------------------
 
 local function getBubble()
     local boss = workspace:FindFirstChild("BubbleBoss")
-    if not boss then return nil end
+
+    if not boss then
+        return nil
+    end
 
     local bubble = boss:FindFirstChild("Bubble", true)
 
@@ -63,202 +133,213 @@ local function getBubble()
     return nil
 end
 
--- =========================================
--- AUTO SHOOT
--- =========================================
+local function getBubbleScreenPosition()
+    local camera = workspace.CurrentCamera
+    local bubble = getBubble()
 
-local function tapScreen(x, y)
-    local ok, err = pcall(function()
-        VIM:SendTouchEvent(touchId, 0, x, y)
-        task.wait(0.05)
-        VIM:SendTouchEvent(touchId, 2, x, y)
-    end)
-
-    if not ok then
-        warn("[Auto Shoot] Input failed:", err)
+    if not camera or not bubble then
+        return nil
     end
-end
 
-local function getVisualCenter(bubble)
     local cf = bubble.CFrame
-    local half = bubble.Size / 2
+    local size = bubble.Size
 
     local minX, minY = math.huge, math.huge
     local maxX, maxY = -math.huge, -math.huge
-    local count = 0
+    local visible = false
 
     for x = -1, 1, 2 do
         for y = -1, 1, 2 do
             for z = -1, 1, 2 do
-                local corner = cf:PointToWorldSpace(Vector3.new(
-                    half.X * x,
-                    half.Y * y,
-                    half.Z * z
-                ))
+                local corner = cf:PointToWorldSpace(
+                    Vector3.new(
+                        size.X * x / 2,
+                        size.Y * y / 2,
+                        size.Z * z / 2
+                    )
+                )
 
-                local pos = Camera:WorldToViewportPoint(corner)
+                local screen, onScreen =
+                    camera:WorldToViewportPoint(corner)
 
-                if pos.Z > 0 then
-                    count += 1
-                    minX = math.min(minX, pos.X)
-                    maxX = math.max(maxX, pos.X)
-                    minY = math.min(minY, pos.Y)
-                    maxY = math.max(maxY, pos.Y)
+                if onScreen then
+                    visible = true
+
+                    minX = math.min(minX, screen.X)
+                    maxX = math.max(maxX, screen.X)
+
+                    minY = math.min(minY, screen.Y)
+                    maxY = math.max(maxY, screen.Y)
                 end
             end
         end
     end
 
-    if count == 0 then return nil end
+    if not visible then
+        return nil
+    end
 
     local inset = GuiService:GetGuiInset()
 
     return (minX + maxX) / 2,
-           (minY + maxY) / 2 + inset.Y
+        (minY + maxY) / 2 + inset.Y
 end
 
-local shootConnection = RunService.RenderStepped:Connect(function()
-    if not running or not autoShoot then return end
+--------------------------------------------------
+-- AUTO SHOOT
+--------------------------------------------------
 
-    local bubble = getBubble()
-    if not bubble then return end
-
-    if os.clock() - lastTap < tapInterval then return end
-
-    local x, y = getVisualCenter(bubble)
-    if not x then return end
-
-    lastTap = os.clock()
-
-    task.spawn(tapScreen, x, y)
-end)
-
--- =========================================
--- AUTO QUEST
--- =========================================
-
-local function startQuestLoop()
-    task.spawn(function()
-        while running and autoQuest do
-            pcall(function()
-                QuestRemote:FireServer("StartQuest")
-            end)
-
-            task.wait(0.1)
-
-            for i = 1, 15 do
-                if not running or not autoQuest then
-                    break
-                end
-
-                pcall(function()
-                    QuestRemote:FireServer("SubmitQuest")
-                end)
-
-                task.wait(0.05)
-            end
-
-            task.wait(0.1)
-        end
-    end)
-end
-
--- =========================================
--- AUTO BUY CARD
--- =========================================
-
-local function startCardLoop()
-    task.spawn(function()
-        while running and autoBuyCard do
-            pcall(function()
-                CardRemote:FireServer("PurchaseCard")
-            end)
-
-            task.wait(0.1)
-        end
-    end)
-end
-
--- =========================================
--- MAIN REALM UI
--- =========================================
-
-MainRealm:CreateSection("Quest / Sparkle")
-
-MainRealm:CreateToggle({
-    Name = "Auto Start Quest",
-    CurrentValue = false,
-    Callback = function(value)
-        autoQuest = value
-
-        if value then
-            startQuestLoop()
-        end
+local function tapScreen(x, y)
+    if tapBusy then
+        return
     end
-})
 
-MainRealm:CreateSection("Ancient Bubble")
+    tapBusy = true
 
-MainRealm:CreateToggle({
+    task.spawn(function()
+        local success = pcall(function()
+            VirtualInputManager:SendTouchEvent(
+                touchId, 0, x, y
+            )
+
+            task.wait(0.04)
+
+            VirtualInputManager:SendTouchEvent(
+                touchId, 2, x, y
+            )
+        end)
+
+        -- Attempt release if the input sequence failed
+        if not success then
+            pcall(function()
+                VirtualInputManager:SendTouchEvent(
+                    touchId, 2, x, y
+                )
+            end)
+        end
+
+        tapBusy = false
+    end)
+end
+
+local function startAutoShoot()
+    if shootConnection then
+        shootConnection:Disconnect()
+    end
+
+    local lastTap = 0
+
+    shootConnection = RunService.RenderStepped:Connect(function()
+        if not running or not autoShoot then
+            return
+        end
+
+        if os.clock() - lastTap < 0.05 then
+            return
+        end
+
+        local x, y = getBubbleScreenPosition()
+
+        if x and y then
+            lastTap = os.clock()
+            tapScreen(x, y)
+        end
+    end)
+end
+
+MainTab:CreateToggle({
     Name = "Auto Shoot",
     CurrentValue = false,
-    Callback = function(value)
-        autoShoot = value
-    end
-})
+    Flag = "AutoShoot",
 
--- =========================================
--- SPACE REALM UI
--- =========================================
+    Callback = function(Value)
+        autoShoot = Value
 
-SpaceRealm:CreateSection("Card System")
-
-SpaceRealm:CreateToggle({
-    Name = "Auto Buy Card",
-    CurrentValue = false,
-    Callback = function(value)
-        autoBuyCard = value
-
-        if value then
-            startCardLoop()
+        if Value then
+            startAutoShoot()
+        else
+            if shootConnection then
+                shootConnection:Disconnect()
+                shootConnection = nil
+            end
         end
     end
 })
 
--- =========================================
--- SETTINGS UI
--- =========================================
+--------------------------------------------------
+-- SPACE REALM
+--------------------------------------------------
 
-Setting:CreateSection("Main Realm Settings")
+local SpaceTab = Window:CreateTab("Space Realm", 4483362458)
 
-Setting:CreateParagraph({
+SpaceTab:CreateSection("Card System")
+
+SpaceTab:CreateToggle({
+    Name = "Auto Buy Card",
+    CurrentValue = false,
+    Flag = "AutoBuyCard",
+
+    Callback = function(Value)
+        autoBuyCard = Value
+
+        if Value then
+            task.spawn(function()
+                while running and autoBuyCard do
+                    pcall(function()
+                        CardRemote:FireServer("PurchaseCard")
+                    end)
+
+                    task.wait(0.1)
+                end
+            end)
+        end
+    end
+})
+
+--------------------------------------------------
+-- SETTINGS
+--------------------------------------------------
+
+local SettingsTab = Window:CreateTab("Setting", 4483362458)
+
+SettingsTab:CreateSection("Main Realm Settings")
+
+SettingsTab:CreateParagraph({
     Title = "Version",
     Content = VERSION
 })
 
-Setting:CreateButton({
+SettingsTab:CreateButton({
     Name = "Unload",
     Callback = function()
         running = false
+
         autoQuest = false
         autoShoot = false
         autoBuyCard = false
 
+        if shootConnection then
+            shootConnection:Disconnect()
+            shootConnection = nil
+        end
+
         pcall(function()
-            VIM:SendTouchEvent(touchId, 2, 0, 0)
+            VirtualInputManager:SendTouchEvent(
+                touchId, 2, 0, 0
+            )
         end)
 
-        shootConnection:Disconnect()
         Rayfield:Destroy()
     end
 })
 
--- =========================================
+--------------------------------------------------
 -- LOAD NOTIFICATION
--- =========================================
+--------------------------------------------------
 
 Rayfield:Notify({
     Title = "BubbleBoss Tracker",
-    Content = VERSION .. " loaded successfully!",
-    Duration = 5
+    Content = "Loaded successfully! " .. VERSION,
+    Duration = 5,
+    Image = 4483362458
 })
