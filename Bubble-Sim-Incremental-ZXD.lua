@@ -25,13 +25,13 @@ local CurrentTarget = nil
 local CurrentHealth = "Unknown"
 
 local function FindTarget()
-    local Model = Workspace:FindFirstChild("Model")
-    if not Model then return nil end
+    local BubbleBoss = Workspace:FindFirstChild("BubbleBoss")
+    if not BubbleBoss then return nil end
 
-    local Part = Model:FindFirstChild("MeshPart")
+    local Part = BubbleBoss:FindFirstChild("Bubble")
     if not Part then return nil end
 
-    return Model, Part
+    return BubbleBoss, Part
 end
 
 local function ReadHealth()
@@ -67,13 +67,13 @@ Tab:CreateParagraph({
 RunService.Heartbeat:Connect(function()
     if not Enabled then return end
 
-    local Model, Part = FindTarget()
+    local BubbleBoss, Part = FindTarget()
 
-    if not Model or not Part then
+    if not BubbleBoss or not Part then
         CurrentTarget = nil
         return
     end
 
-    CurrentTarget = Model
+    CurrentTarget = BubbleBoss
     CurrentHealth = ReadHealth() or "Unknown"
 end)
