@@ -1,7 +1,7 @@
 -- BubbleBoss Tracker v1.6.1
 -- Screen Position Diagnostics
 
-local VERSION = "v1.6.1"
+local VERSION = "v1.9.1"
 
 local RunService = game:GetService("RunService")
 local VIM = game:GetService("VirtualInputManager")
