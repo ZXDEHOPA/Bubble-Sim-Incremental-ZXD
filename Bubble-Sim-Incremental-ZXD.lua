@@ -232,3 +232,10 @@ table.insert(Connections,
 )
 
 print("BubbleBoss Tracker " .. VERSION .. " loaded")
+
+Rayfield:Notify({
+    Title = "BubbleBoss Tracker",
+    Content = "Version " .. VERSION .. " loaded successfully!",
+    Duration = 5,
+    Image = 4483362458
+})
