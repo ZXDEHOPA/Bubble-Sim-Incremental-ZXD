@@ -1,5 +1,5 @@
--- BubbleBoss Tracker v1.6.2
--- Coordinate Diagnostic
+-- BubbleBoss Tracker v1.6.3
+-- Hitbox Diagnostic
 
 local RunService = game:GetService("RunService")
 local Camera = workspace.CurrentCamera
@@ -10,8 +10,8 @@ local Rayfield = loadstring(game:HttpGet(
 
 local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
-    LoadingTitle = "Coordinate Test",
-    LoadingSubtitle = "v1.6.2",
+    LoadingTitle = "Hitbox Test",
+    LoadingSubtitle = "v1.6.3",
     ConfigurationSaving = {Enabled = false}
 })
 
@@ -19,11 +19,14 @@ local Main = Window:CreateTab("Main", 4483362458)
 
 local function getBubble()
     local boss = workspace:FindFirstChild("BubbleBoss")
-    return boss and boss:FindFirstChild("Bubble", true)
+    local bubble = boss and boss:FindFirstChild("Bubble", true)
+    if bubble and bubble:IsA("BasePart") then
+        return bubble
+    end
 end
 
 local diagnostic = Main:CreateParagraph({
-    Title = "Coordinate Comparison",
+    Title = "Hitbox Measurements",
     Content = "Searching..."
 })
 
@@ -35,32 +38,66 @@ connection = RunService.RenderStepped:Connect(function()
 
     local bubble = getBubble()
 
-    if not bubble or not bubble:IsA("BasePart") then
+    if not bubble then
         diagnostic:Set({
-            Title = "Coordinate Comparison",
+            Title = "Hitbox Measurements",
             Content = "Bubble not found"
         })
         return
     end
 
-    local viewport, visible =
-        Camera:WorldToViewportPoint(bubble.Position)
+    local cf = bubble.CFrame
+    local half = bubble.Size / 2
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
 
-    local screen = Camera:WorldToScreenPoint(bubble.Position)
-    local inset = game:GetService("GuiService"):GetGuiInset()
+    local visibleCorners = 0
+
+    for x = -1, 1, 2 do
+        for y = -1, 1, 2 do
+            for z = -1, 1, 2 do
+                local corner = cf:PointToWorldSpace(Vector3.new(
+                    half.X * x,
+                    half.Y * y,
+                    half.Z * z
+                ))
+
+                local p = Camera:WorldToViewportPoint(corner)
+
+                if p.Z > 0 then
+                    visibleCorners += 1
+                    minX = math.min(minX, p.X)
+                    maxX = math.max(maxX, p.X)
+                    minY = math.min(minY, p.Y)
+                    maxY = math.max(maxY, p.Y)
+                end
+            end
+        end
+    end
+
+    local center = Camera:WorldToViewportPoint(bubble.Position)
+    local width, height = 0, 0
+
+    if visibleCorners > 0 then
+        width = maxX - minX
+        height = maxY - minY
+    end
+
+    local distance = (Camera.CFrame.Position - bubble.Position).Magnitude
 
     diagnostic:Set({
-        Title = "Coordinate Comparison",
+        Title = "Hitbox Measurements",
         Content = string.format(
-            "Visible: %s\nViewport X: %.2f\nViewport Y: %.2f\nScreen X: %.2f\nScreen Y: %.2f\nDifference X: %.2f\nDifference Y: %.2f\nTop Inset Y: %.2f",
-            tostring(visible),
-            viewport.X,
-            viewport.Y,
-            screen.X,
-            screen.Y,
-            screen.X - viewport.X,
-            screen.Y - viewport.Y,
-            inset.Y
+            "Distance: %.1f studs\nPart Size: %.2f x %.2f x %.2f\nScreen Center X: %.1f\nScreen Center Y: %.1f\nProjected Width: %.1f px\nProjected Height: %.1f px\nVisible Corners: %d/8",
+            distance,
+            bubble.Size.X,
+            bubble.Size.Y,
+            bubble.Size.Z,
+            center.X,
+            center.Y,
+            width,
+            height,
+            visibleCorners
         )
     })
 end)
@@ -76,6 +113,6 @@ Main:CreateButton({
 
 Rayfield:Notify({
     Title = "BubbleBoss Tracker",
-    Content = "v1.6.2 loaded!",
+    Content = "v1.6.3 loaded!",
     Duration = 5
 })
