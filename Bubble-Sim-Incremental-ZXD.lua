@@ -1,13 +1,12 @@
--- BubbleBoss Tracker v1.5.0
--- Auto-Aim + Auto-Fire Input Test
+-- BubbleBoss Tracker v1.6.0
+-- Screen Position + Rapid Tap Test
 
-local VERSION = "v1.5.0"
+local VERSION = "v1.6.0"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local VIM = game:GetService("VirtualInputManager")
 
-local Player = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
 local Rayfield = loadstring(game:HttpGet(
@@ -18,27 +17,32 @@ local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
     LoadingTitle = "BubbleBoss Tracker",
     LoadingSubtitle = VERSION,
-    ConfigurationSaving = { Enabled = false }
+    ConfigurationSaving = {Enabled = false}
 })
 
-local MainTab = Window:CreateTab("Main", 4483362458)
-local AimTab = Window:CreateTab("Auto-Aim", 4483362458)
-local SettingsTab = Window:CreateTab("Settings", 4483362458)
+local Main = Window:CreateTab("Main", 4483362458)
+local Aim = Window:CreateTab("Auto-Aim", 4483362458)
+local Settings = Window:CreateTab("Settings", 4483362458)
 
 local running = true
 local autoAim = false
-local autoFire = false
-local holding = false
-local inputMethod = "Touch"
-local touchId = 1
+local autoTap = false
 local aimSpeed = 0.15
-local holdX, holdY = 0.5, 0.4
+local tapInterval = 0.05
+local inputMethod = "Touch"
+
+local lastTap = 0
+local touchId = 1
+
+local screenPosition = Vector2.new(0, 0)
+local bubbleVisible = false
 
 local function getBubble()
     local boss = workspace:FindFirstChild("BubbleBoss")
     if not boss then return nil end
 
     local bubble = boss:FindFirstChild("Bubble", true)
+
     if bubble and bubble:IsA("BasePart") then
         return bubble
     end
@@ -46,62 +50,73 @@ local function getBubble()
     return nil
 end
 
-local function setHold(state)
-    if holding == state then return end
-
-    local viewport = Camera.ViewportSize
-    local x = viewport.X * holdX
-    local y = viewport.Y * holdY
-
+local function tapScreen(x, y)
     local success, err = pcall(function()
         if inputMethod == "Touch" then
-            VIM:SendTouchEvent(
-                touchId,
-                state and 0 or 2,
-                x,
-                y
-            )
+            VIM:SendTouchEvent(touchId, 0, x, y)
+            VIM:SendTouchEvent(touchId, 2, x, y)
         else
-            VIM:SendMouseButtonEvent(
-                x,
-                y,
-                0,
-                state,
-                game,
-                0
-            )
+            VIM:SendMouseButtonEvent(x, y, 0, true, game, 0)
+            VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
         end
     end)
 
-    if success then
-        holding = state
-        print("[BubbleBoss] " .. (state and "HOLD" or "RELEASE"))
-    else
-        warn("[BubbleBoss] Input failed:", err)
+    if not success then
+        warn("[BubbleBoss] Tap failed:", err)
     end
 end
 
-local function releaseInput()
-    if holding then
-        setHold(false)
-    end
-end
+RunService.RenderStepped:Connect(function()
+    if not running then return end
 
-MainTab:CreateToggle({
-    Name = "Auto-Fire Input Test",
+    local bubble = getBubble()
+
+    if not bubble then
+        bubbleVisible = false
+        return
+    end
+
+    local pos, visible =
+        Camera:WorldToViewportPoint(bubble.Position)
+
+    bubbleVisible = visible and pos.Z > 0
+
+    if not bubbleVisible then return end
+
+    screenPosition = Vector2.new(pos.X, pos.Y)
+
+    if autoAim then
+        local target = CFrame.lookAt(
+            Camera.CFrame.Position,
+            bubble.Position
+        )
+
+        Camera.CFrame = Camera.CFrame:Lerp(
+            target,
+            aimSpeed
+        )
+    end
+
+    if autoTap and os.clock() - lastTap >= tapInterval then
+        lastTap = os.clock()
+        tapScreen(pos.X, pos.Y)
+    end
+end)
+
+Main:CreateToggle({
+    Name = "Auto-Tap",
     CurrentValue = false,
     Callback = function(value)
-        autoFire = value
-        setHold(value)
+        autoTap = value
     end
 })
 
-MainTab:CreateParagraph({
-    Title = "Input Status",
-    Content = "Waiting..."
+Main:CreateParagraph({
+    Title = "Target Position",
+    Content = "Waiting for Bubble..."
 })
 
-AimTab:CreateToggle({
+Aim:CreateToggle({
     Name = "Auto-Aim",
     CurrentValue = false,
     Callback = function(value)
@@ -109,7 +124,7 @@ AimTab:CreateToggle({
     end
 })
 
-AimTab:CreateSlider({
+Aim:CreateSlider({
     Name = "Aim Speed",
     Range = {1, 100},
     Increment = 1,
@@ -119,73 +134,36 @@ AimTab:CreateSlider({
     end
 })
 
-SettingsTab:CreateDropdown({
+Settings:CreateDropdown({
     Name = "Input Method",
     Options = {"Touch", "Mouse"},
     CurrentOption = {"Touch"},
     Callback = function(option)
-        releaseInput()
         inputMethod = option[1]
     end
 })
 
-SettingsTab:CreateSlider({
-    Name = "Screen X",
-    Range = {0, 100},
-    Increment = 1,
+Settings:CreateSlider({
+    Name = "Tap Interval (ms)",
+    Range = {10, 500},
+    Increment = 10,
     CurrentValue = 50,
     Callback = function(value)
-        holdX = value / 100
-        releaseInput()
-        if autoFire then setHold(true) end
+        tapInterval = value / 1000
     end
 })
 
-SettingsTab:CreateSlider({
-    Name = "Screen Y",
-    Range = {0, 100},
-    Increment = 1,
-    CurrentValue = 40,
-    Callback = function(value)
-        holdY = value / 100
-        releaseInput()
-        if autoFire then setHold(true) end
-    end
-})
-
-SettingsTab:CreateParagraph({
+Settings:CreateParagraph({
     Title = "Version",
     Content = VERSION
 })
 
-local connection
-connection = RunService.RenderStepped:Connect(function()
-    if not running then return end
-
-    local bubble = getBubble()
-
-    if autoAim and bubble then
-        local target = CFrame.lookAt(
-            Camera.CFrame.Position,
-            bubble.Position
-        )
-
-        Camera.CFrame = Camera.CFrame:Lerp(target, aimSpeed)
-    end
-end)
-
-SettingsTab:CreateButton({
+Settings:CreateButton({
     Name = "Unload Script",
     Callback = function()
         running = false
+        autoTap = false
         autoAim = false
-        autoFire = false
-        releaseInput()
-
-        if connection then
-            connection:Disconnect()
-        end
-
         Rayfield:Destroy()
     end
 })
