@@ -1,6 +1,6 @@
 
--- BubbleBoss Tracker | v1.2.0
--- Target Position & Health Test
+-- BubbleBoss Tracker | v1.3.0
+-- Smooth Camera Tracking Test
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,12 +8,13 @@ local Workspace = game:GetService("Workspace")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
-local Camera = Workspace.CurrentCamera
 
-local VERSION = "v1.2.0"
+local VERSION = "v1.3.0"
 local Connections = {}
 local Unloaded = false
 local Enabled = false
+local AimEnabled = false
+local AimSpeed = 5
 local PreviousHealth = nil
 
 local Rayfield = loadstring(game:HttpGet(
@@ -22,12 +23,13 @@ local Rayfield = loadstring(game:HttpGet(
 
 local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
-    LoadingTitle = "Testing Build",
+    LoadingTitle = "Target System",
     LoadingSubtitle = VERSION,
     ConfigurationSaving = {Enabled = false}
 })
 
 local Main = Window:CreateTab("Main", 4483362458)
+local Aim = Window:CreateTab("Auto-Aim", 4483362458)
 local Settings = Window:CreateTab("Settings", 4483362458)
 
 local Status = Main:CreateParagraph({
@@ -48,6 +50,11 @@ local Position = Main:CreateParagraph({
 local Changes = Main:CreateParagraph({
     Title = "Damage Detection",
     Content = "Waiting..."
+})
+
+local AimStatus = Aim:CreateParagraph({
+    Title = "Aim Status",
+    Content = "Disabled"
 })
 
 local function FindTarget()
@@ -83,18 +90,35 @@ local function ReadHealth()
 end
 
 Main:CreateToggle({
-    Name = "Enable Testing",
+    Name = "Enable Tracker",
     CurrentValue = false,
     Callback = function(Value)
         Enabled = Value
         PreviousHealth = nil
+    end
+})
 
-        if not Value then
-            Status:Set({
-                Title = "Target",
-                Content = "Disabled"
-            })
-        end
+Aim:CreateToggle({
+    Name = "Enable Auto-Aim Test",
+    CurrentValue = false,
+    Callback = function(Value)
+        AimEnabled = Value
+
+        AimStatus:Set({
+            Title = "Aim Status",
+            Content = Value and "Enabled" or "Disabled"
+        })
+    end
+})
+
+Aim:CreateSlider({
+    Name = "Tracking Speed",
+    Range = {1, 20},
+    Increment = 1,
+    Suffix = "",
+    CurrentValue = 5,
+    Callback = function(Value)
+        AimSpeed = Value
     end
 })
 
@@ -107,8 +131,10 @@ Settings:CreateButton({
     Name = "Unload Script",
     Callback = function()
         if Unloaded then return end
+
         Unloaded = true
         Enabled = false
+        AimEnabled = false
 
         for _, Connection in ipairs(Connections) do
             Connection:Disconnect()
@@ -123,11 +149,13 @@ local Timer = 0
 
 table.insert(Connections,
     RunService.Heartbeat:Connect(function(Delta)
-        if Unloaded or not Enabled then return end
+        if Unloaded then return end
 
         Timer += Delta
         if Timer < 0.1 then return end
         Timer = 0
+
+        if not Enabled then return end
 
         local Bubble = FindTarget()
 
@@ -139,8 +167,7 @@ table.insert(Connections,
             return
         end
 
-        Camera = Workspace.CurrentCamera
-
+        local Camera = Workspace.CurrentCamera
         local Screen, Visible = Camera:WorldToViewportPoint(
             Bubble.Position
         )
@@ -176,21 +203,31 @@ table.insert(Connections,
                         Title = "Damage Detection",
                         Content = "Damage detected: " .. Difference
                     })
-                elseif Difference < 0 then
-                    Changes:Set({
-                        Title = "Damage Detection",
-                        Content = "Health increased: " .. -Difference
-                    })
                 end
             end
 
             PreviousHealth = Current
-        else
-            Health:Set({
-                Title = "Health",
-                Content = "Could not read health"
-            })
         end
+    end)
+)
+
+-- Smooth camera tracking
+table.insert(Connections,
+    RunService.RenderStepped:Connect(function(Delta)
+        if Unloaded or not AimEnabled then return end
+
+        local Bubble = FindTarget()
+        if not Bubble then return end
+
+        local Camera = Workspace.CurrentCamera
+        local Direction = CFrame.lookAt(
+            Camera.CFrame.Position,
+            Bubble.Position
+        )
+
+        local Alpha = 1 - math.exp(-AimSpeed * Delta)
+
+        Camera.CFrame = Camera.CFrame:Lerp(Direction, Alpha)
     end)
 )
 
