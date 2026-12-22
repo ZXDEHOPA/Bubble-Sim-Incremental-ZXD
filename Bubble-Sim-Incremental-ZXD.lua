@@ -1,6 +1,5 @@
 
--- BubbleBoss Tracker | v1.3.0
--- Smooth Camera Tracking Test
+-- BubbleBoss Tracker | v1.4.0
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,13 +8,15 @@ local Workspace = game:GetService("Workspace")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
-local VERSION = "v1.3.0"
+local VERSION = "v1.4.0"
 local Connections = {}
 local Unloaded = false
 local Enabled = false
 local AimEnabled = false
 local AimSpeed = 5
-local PreviousHealth = nil
+local PreviousHealth
+local TotalDamage = 0
+local LastDamageTime = 0
 
 local Rayfield = loadstring(game:HttpGet(
     "https://sirius.menu/rayfield"
@@ -30,6 +31,7 @@ local Window = Rayfield:CreateWindow({
 
 local Main = Window:CreateTab("Main", 4483362458)
 local Aim = Window:CreateTab("Auto-Aim", 4483362458)
+local Diagnostic = Window:CreateTab("Diagnostic", 4483362458)
 local Settings = Window:CreateTab("Settings", 4483362458)
 
 local Status = Main:CreateParagraph({
@@ -47,9 +49,19 @@ local Position = Main:CreateParagraph({
     Content = "Unknown"
 })
 
-local Changes = Main:CreateParagraph({
+local DamageStatus = Diagnostic:CreateParagraph({
     Title = "Damage Detection",
     Content = "Waiting..."
+})
+
+local DamageTotal = Diagnostic:CreateParagraph({
+    Title = "Total Damage",
+    Content = "0"
+})
+
+local LastDamage = Diagnostic:CreateParagraph({
+    Title = "Last Damage",
+    Content = "None"
 })
 
 local AimStatus = Aim:CreateParagraph({
@@ -76,6 +88,7 @@ local function ReadHealth()
     if not Frame then return nil end
 
     local Display = Frame:FindFirstChild("HealthDisplay", true)
+
     if not Display or not Display:IsA("TextLabel") then
         return nil
     end
@@ -115,10 +128,21 @@ Aim:CreateSlider({
     Name = "Tracking Speed",
     Range = {1, 20},
     Increment = 1,
-    Suffix = "",
     CurrentValue = 5,
     Callback = function(Value)
         AimSpeed = Value
+    end
+})
+
+Diagnostic:CreateButton({
+    Name = "Reset Damage Counter",
+    Callback = function()
+        TotalDamage = 0
+
+        DamageTotal:Set({
+            Title = "Total Damage",
+            Content = "0"
+        })
     end
 })
 
@@ -149,13 +173,11 @@ local Timer = 0
 
 table.insert(Connections,
     RunService.Heartbeat:Connect(function(Delta)
-        if Unloaded then return end
+        if Unloaded or not Enabled then return end
 
         Timer += Delta
         if Timer < 0.1 then return end
         Timer = 0
-
-        if not Enabled then return end
 
         local Bubble = FindTarget()
 
@@ -164,6 +186,7 @@ table.insert(Connections,
                 Title = "Target",
                 Content = "BubbleBoss not found"
             })
+            PreviousHealth = nil
             return
         end
 
@@ -181,9 +204,7 @@ table.insert(Connections,
             Title = "Screen Position",
             Content = string.format(
                 "X: %.0f | Y: %.0f | Visible: %s",
-                Screen.X,
-                Screen.Y,
-                tostring(Visible)
+                Screen.X, Screen.Y, tostring(Visible)
             )
         })
 
@@ -199,9 +220,27 @@ table.insert(Connections,
                 local Difference = PreviousHealth - Current
 
                 if Difference > 0 then
-                    Changes:Set({
+                    TotalDamage += Difference
+                    LastDamageTime = os.clock()
+
+                    DamageStatus:Set({
                         Title = "Damage Detection",
                         Content = "Damage detected: " .. Difference
+                    })
+
+                    DamageTotal:Set({
+                        Title = "Total Damage",
+                        Content = tostring(TotalDamage)
+                    })
+
+                    LastDamage:Set({
+                        Title = "Last Damage",
+                        Content = tostring(Difference)
+                    })
+                elseif Difference < 0 then
+                    DamageStatus:Set({
+                        Title = "Damage Detection",
+                        Content = "Health increased: " .. -Difference
                     })
                 end
             end
@@ -211,7 +250,6 @@ table.insert(Connections,
     end)
 )
 
--- Smooth camera tracking
 table.insert(Connections,
     RunService.RenderStepped:Connect(function(Delta)
         if Unloaded or not AimEnabled then return end
@@ -226,16 +264,14 @@ table.insert(Connections,
         )
 
         local Alpha = 1 - math.exp(-AimSpeed * Delta)
-
         Camera.CFrame = Camera.CFrame:Lerp(Direction, Alpha)
     end)
 )
 
-print("BubbleBoss Tracker " .. VERSION .. " loaded")
-
 Rayfield:Notify({
     Title = "BubbleBoss Tracker",
-    Content = "Version " .. VERSION .. " loaded successfully!",
-    Duration = 5,
-    Image = 4483362458
+    Content = VERSION .. " loaded successfully!",
+    Duration = 5
 })
+
+print("BubbleBoss Tracker " .. VERSION .. " loaded")
