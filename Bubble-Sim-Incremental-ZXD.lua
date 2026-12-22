@@ -10,9 +10,9 @@ local Rayfield = loadstring(game:HttpGet(
 ))()
 
 local Window = Rayfield:CreateWindow({
-    Name = "Auto Shooter",
+    Name = "BubbleBoss Tracker",
     LoadingTitle = "Target System",
-    LoadingSubtitle = "Target Tracker",
+    LoadingSubtitle = "Detection & Health Monitor",
     ConfigurationSaving = {
         Enabled = false
     }
@@ -21,59 +21,93 @@ local Window = Rayfield:CreateWindow({
 local Tab = Window:CreateTab("Main", 4483362458)
 
 local Enabled = false
-local CurrentTarget = nil
-local CurrentHealth = "Unknown"
+
+local Status = Tab:CreateParagraph({
+    Title = "Target Status",
+    Content = "Disabled"
+})
+
+local Health = Tab:CreateParagraph({
+    Title = "Target Health",
+    Content = "Unknown"
+})
 
 local function FindTarget()
-    local BubbleBoss = Workspace:FindFirstChild("BubbleBoss")
-    if not BubbleBoss then return nil end
+    local Boss = Workspace:FindFirstChild("BubbleBoss")
 
-    local Part = BubbleBoss:FindFirstChild("Bubble")
-    if not Part then return nil end
+    if not Boss then
+        return nil, nil
+    end
 
-    return BubbleBoss, Part
+    local Bubble = Boss:FindFirstChild("Bubble", true)
+
+    if not Bubble or not Bubble:IsA("BasePart") then
+        return nil, nil
+    end
+
+    return Boss, Bubble
 end
 
 local function ReadHealth()
     local Gui = PlayerGui:FindFirstChild("BubbleBossGui")
     if not Gui then return nil end
 
-    local Frame = Gui:FindFirstChild("HealthBarFrame")
+    local Frame = Gui:FindFirstChild("HealthBarFrame", true)
     if not Frame then return nil end
 
-    local Display = Frame:FindFirstChild("HealthDisplay")
-    if not Display then return nil end
+    local Display = Frame:FindFirstChild("HealthDisplay", true)
+    if not Display or not Display:IsA("TextLabel") then
+        return nil
+    end
 
     return Display.Text
 end
 
 Tab:CreateToggle({
-    Name = "Enable Target Tracker",
+    Name = "Enable Tracker",
     CurrentValue = false,
     Callback = function(Value)
         Enabled = Value
 
         if not Value then
-            CurrentTarget = nil
+            Status:Set({Title = "Target Status", Content = "Disabled"})
+            Health:Set({Title = "Target Health", Content = "Unknown"})
         end
     end
 })
 
-Tab:CreateParagraph({
-    Title = "Target Status",
-    Content = "Waiting for target..."
-})
+local Timer = 0
 
-RunService.Heartbeat:Connect(function()
+RunService.Heartbeat:Connect(function(Delta)
     if not Enabled then return end
 
-    local BubbleBoss, Part = FindTarget()
+    Timer += Delta
+    if Timer < 0.1 then return end
+    Timer = 0
 
-    if not BubbleBoss or not Part then
-        CurrentTarget = nil
+    local Boss, Bubble = FindTarget()
+
+    if not Boss then
+        Status:Set({
+            Title = "Target Status",
+            Content = "BubbleBoss not found"
+        })
+
+        Health:Set({
+            Title = "Target Health",
+            Content = "Unknown"
+        })
+
         return
     end
 
-    CurrentTarget = BubbleBoss
-    CurrentHealth = ReadHealth() or "Unknown"
+    Status:Set({
+        Title = "Target Status",
+        Content = "Target detected: " .. Bubble:GetFullName()
+    })
+
+    Health:Set({
+        Title = "Target Health",
+        Content = ReadHealth() or "Health GUI not found"
+    })
 end)
