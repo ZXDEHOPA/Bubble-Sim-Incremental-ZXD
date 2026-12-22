@@ -1,17 +1,20 @@
 
--- BubbleBoss Tracker | v1.1.0
+-- BubbleBoss Tracker | v1.2.0
+-- Target Position & Health Test
 
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
+local Camera = Workspace.CurrentCamera
 
-local VERSION = "v1.1.0"
+local VERSION = "v1.2.0"
 local Connections = {}
 local Unloaded = false
 local Enabled = false
+local PreviousHealth = nil
 
 local Rayfield = loadstring(game:HttpGet(
     "https://sirius.menu/rayfield"
@@ -19,40 +22,43 @@ local Rayfield = loadstring(game:HttpGet(
 
 local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
-    LoadingTitle = "BubbleBoss Tracker",
+    LoadingTitle = "Testing Build",
     LoadingSubtitle = VERSION,
-    ConfigurationSaving = {
-        Enabled = false
-    }
+    ConfigurationSaving = {Enabled = false}
 })
 
 local Main = Window:CreateTab("Main", 4483362458)
 local Settings = Window:CreateTab("Settings", 4483362458)
 
 local Status = Main:CreateParagraph({
-    Title = "Target Status",
+    Title = "Target",
     Content = "Disabled"
 })
 
 local Health = Main:CreateParagraph({
-    Title = "Target Health",
+    Title = "Health",
     Content = "Unknown"
+})
+
+local Position = Main:CreateParagraph({
+    Title = "Screen Position",
+    Content = "Unknown"
+})
+
+local Changes = Main:CreateParagraph({
+    Title = "Damage Detection",
+    Content = "Waiting..."
 })
 
 local function FindTarget()
     local Boss = Workspace:FindFirstChild("BubbleBoss")
-
-    if not Boss then
-        return nil, nil
-    end
+    if not Boss then return nil end
 
     local Bubble = Boss:FindFirstChild("Bubble", true)
 
-    if not Bubble or not Bubble:IsA("BasePart") then
-        return Boss, nil
+    if Bubble and Bubble:IsA("BasePart") then
+        return Bubble
     end
-
-    return Boss, Bubble
 end
 
 local function ReadHealth()
@@ -63,29 +69,30 @@ local function ReadHealth()
     if not Frame then return nil end
 
     local Display = Frame:FindFirstChild("HealthDisplay", true)
-
     if not Display or not Display:IsA("TextLabel") then
         return nil
     end
 
-    return Display.Text
+    local Current, Maximum = Display.Text:match(
+        "(%d+)%s*/%s*(%d+)"
+    )
+
+    if Current and Maximum then
+        return tonumber(Current), tonumber(Maximum)
+    end
 end
 
 Main:CreateToggle({
-    Name = "Enable Tracker",
+    Name = "Enable Testing",
     CurrentValue = false,
     Callback = function(Value)
         Enabled = Value
+        PreviousHealth = nil
 
         if not Value then
             Status:Set({
-                Title = "Target Status",
+                Title = "Target",
                 Content = "Disabled"
-            })
-
-            Health:Set({
-                Title = "Target Health",
-                Content = "Unknown"
             })
         end
     end
@@ -100,7 +107,6 @@ Settings:CreateButton({
     Name = "Unload Script",
     Callback = function()
         if Unloaded then return end
-
         Unloaded = true
         Enabled = false
 
@@ -109,7 +115,6 @@ Settings:CreateButton({
         end
 
         table.clear(Connections)
-
         Rayfield:Destroy()
     end
 })
@@ -124,41 +129,69 @@ table.insert(Connections,
         if Timer < 0.1 then return end
         Timer = 0
 
-        local Boss, Bubble = FindTarget()
-
-        if not Boss then
-            Status:Set({
-                Title = "Target Status",
-                Content = "BubbleBoss not found"
-            })
-
-            Health:Set({
-                Title = "Target Health",
-                Content = "Unknown"
-            })
-
-            return
-        end
+        local Bubble = FindTarget()
 
         if not Bubble then
             Status:Set({
-                Title = "Target Status",
-                Content = "Bubble not found"
+                Title = "Target",
+                Content = "BubbleBoss not found"
             })
-
             return
         end
 
+        Camera = Workspace.CurrentCamera
+
+        local Screen, Visible = Camera:WorldToViewportPoint(
+            Bubble.Position
+        )
+
         Status:Set({
-            Title = "Target Status",
-            Content = "Target detected: " .. Bubble:GetFullName()
+            Title = "Target",
+            Content = "Detected"
         })
 
-        Health:Set({
-            Title = "Target Health",
-            Content = ReadHealth() or "Health GUI not found"
+        Position:Set({
+            Title = "Screen Position",
+            Content = string.format(
+                "X: %.0f | Y: %.0f | Visible: %s",
+                Screen.X,
+                Screen.Y,
+                tostring(Visible)
+            )
         })
+
+        local Current, Maximum = ReadHealth()
+
+        if Current then
+            Health:Set({
+                Title = "Health",
+                Content = Current .. " / " .. Maximum
+            })
+
+            if PreviousHealth then
+                local Difference = PreviousHealth - Current
+
+                if Difference > 0 then
+                    Changes:Set({
+                        Title = "Damage Detection",
+                        Content = "Damage detected: " .. Difference
+                    })
+                elseif Difference < 0 then
+                    Changes:Set({
+                        Title = "Damage Detection",
+                        Content = "Health increased: " .. -Difference
+                    })
+                end
+            end
+
+            PreviousHealth = Current
+        else
+            Health:Set({
+                Title = "Health",
+                Content = "Could not read health"
+            })
+        end
     end)
 )
 
-print("BubbleBoss Tracker " .. VERSION .. " loaded.")
+print("BubbleBoss Tracker " .. VERSION .. " loaded")
