@@ -1,48 +1,7 @@
-
---[[
-    BubbleBoss Tracker
-    Version: 1.2.0
-]]
-
-local VERSION = "v1.2.0"
-
--- Services
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local VirtualInputManager = game:GetService("VirtualInputManager")
-local GuiService = game:GetService("GuiService")
-
--- Player
-local Player = Players.LocalPlayer
-
--- Remotes
-local Networker = ReplicatedStorage
-    :WaitForChild("Packages")
-    :WaitForChild("DataService")
-    :WaitForChild("Networker")
-    :WaitForChild("_remotes")
-
-local QuestRemote = Networker
-    :WaitForChild("SparkleQuestService")
-    :WaitForChild("RemoteEvent")
-
-local CardRemote = Networker
-    :WaitForChild("CardSystem")
-    :WaitForChild("RemoteEvent")
-
--- States
-local running = true
-local autoQuest = false
-local autoShoot = false
-local autoBuyCard = false
-
-local touchId = 1
-local tapBusy = false
-local shootConnection
+-- BubbleBoss Tracker | v1.2.0
 
 --------------------------------------------------
--- RAYFIELD
+-- RAYFIELD FIRST
 --------------------------------------------------
 
 local Rayfield = loadstring(game:HttpGet(
@@ -65,6 +24,53 @@ local Window = Rayfield:CreateWindow({
     KeySystem = false
 })
 
+local VERSION = "v1.2.0"
+
+-- SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VIM = game:GetService("VirtualInputManager")
+local GuiService = game:GetService("GuiService")
+
+local running = true
+local autoQuest = false
+local autoShoot = false
+local autoBuyCard = false
+
+local shootConnection
+local tapBusy = false
+local touchId = 1
+
+--------------------------------------------------
+-- REMOTES (NON-BLOCKING LOOKUPS)
+--------------------------------------------------
+
+local Networker
+
+pcall(function()
+    Networker = ReplicatedStorage
+        :WaitForChild("Packages", 10)
+        :WaitForChild("DataService", 10)
+        :WaitForChild("Networker", 10)
+        :WaitForChild("_remotes", 10)
+end)
+
+local QuestRemote
+local CardRemote
+
+if Networker then
+    pcall(function()
+        QuestRemote = Networker
+            :WaitForChild("SparkleQuestService", 10)
+            :WaitForChild("RemoteEvent", 10)
+
+        CardRemote = Networker
+            :WaitForChild("CardSystem", 10)
+            :WaitForChild("RemoteEvent", 10)
+    end)
+end
+
 --------------------------------------------------
 -- MAIN REALM
 --------------------------------------------------
@@ -84,24 +90,32 @@ MainTab:CreateToggle({
         if Value then
             task.spawn(function()
                 while running and autoQuest do
-                    -- Start quest
-                    pcall(function()
-                        QuestRemote:FireServer("StartQuest")
-                    end)
-
-                    task.wait(0.1)
-
-                    -- Submit quest 15 times
-                    for i = 1, 15 do
-                        if not running or not autoQuest then
-                            break
-                        end
-
+                    if QuestRemote then
                         pcall(function()
-                            QuestRemote:FireServer("SubmitQuest")
+                            QuestRemote:FireServer("StartQuest")
                         end)
 
-                        task.wait(0.05)
+                        task.wait(0.1)
+
+                        for i = 1, 15 do
+                            if not running or not autoQuest then
+                                break
+                            end
+
+                            pcall(function()
+                                QuestRemote:FireServer("SubmitQuest")
+                            end)
+
+                            task.wait(0.05)
+                        end
+                    else
+                        Rayfield:Notify({
+                            Title = "Remote Missing",
+                            Content = "Sparkle Quest remote not found.",
+                            Duration = 4
+                        })
+                        autoQuest = false
+                        break
                     end
 
                     task.wait(0.1)
@@ -164,10 +178,8 @@ local function getBubbleScreenPosition()
 
                 if onScreen then
                     visible = true
-
                     minX = math.min(minX, screen.X)
                     maxX = math.max(maxX, screen.X)
-
                     minY = math.min(minY, screen.Y)
                     maxY = math.max(maxY, screen.Y)
                 end
@@ -190,33 +202,15 @@ end
 --------------------------------------------------
 
 local function tapScreen(x, y)
-    if tapBusy then
-        return
-    end
-
+    if tapBusy then return end
     tapBusy = true
 
     task.spawn(function()
-        local success = pcall(function()
-            VirtualInputManager:SendTouchEvent(
-                touchId, 0, x, y
-            )
-
+        pcall(function()
+            VIM:SendTouchEvent(touchId, 0, x, y)
             task.wait(0.04)
-
-            VirtualInputManager:SendTouchEvent(
-                touchId, 2, x, y
-            )
+            VIM:SendTouchEvent(touchId, 2, x, y)
         end)
-
-        -- Attempt release if the input sequence failed
-        if not success then
-            pcall(function()
-                VirtualInputManager:SendTouchEvent(
-                    touchId, 2, x, y
-                )
-            end)
-        end
 
         tapBusy = false
     end)
@@ -257,11 +251,9 @@ MainTab:CreateToggle({
 
         if Value then
             startAutoShoot()
-        else
-            if shootConnection then
-                shootConnection:Disconnect()
-                shootConnection = nil
-            end
+        elseif shootConnection then
+            shootConnection:Disconnect()
+            shootConnection = nil
         end
     end
 })
@@ -285,9 +277,19 @@ SpaceTab:CreateToggle({
         if Value then
             task.spawn(function()
                 while running and autoBuyCard do
-                    pcall(function()
-                        CardRemote:FireServer("PurchaseCard")
-                    end)
+                    if CardRemote then
+                        pcall(function()
+                            CardRemote:FireServer("PurchaseCard")
+                        end)
+                    else
+                        Rayfield:Notify({
+                            Title = "Remote Missing",
+                            Content = "Card System remote not found.",
+                            Duration = 4
+                        })
+                        autoBuyCard = false
+                        break
+                    end
 
                     task.wait(0.1)
                 end
@@ -313,7 +315,6 @@ SettingsTab:CreateButton({
     Name = "Unload",
     Callback = function()
         running = false
-
         autoQuest = false
         autoShoot = false
         autoBuyCard = false
@@ -324,9 +325,7 @@ SettingsTab:CreateButton({
         end
 
         pcall(function()
-            VirtualInputManager:SendTouchEvent(
-                touchId, 2, 0, 0
-            )
+            VIM:SendTouchEvent(touchId, 2, 0, 0)
         end)
 
         Rayfield:Destroy()
@@ -334,7 +333,7 @@ SettingsTab:CreateButton({
 })
 
 --------------------------------------------------
--- LOAD NOTIFICATION
+-- NOTIFICATION
 --------------------------------------------------
 
 Rayfield:Notify({
@@ -343,3 +342,8 @@ Rayfield:Notify({
     Duration = 5,
     Image = 4483362458
 })
+
+
+
+
+
