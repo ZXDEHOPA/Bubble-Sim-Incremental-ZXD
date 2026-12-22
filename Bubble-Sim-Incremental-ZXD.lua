@@ -1,8 +1,9 @@
--- BubbleBoss Tracker v1.6.4
--- Hitbox Snapshot Diagnostic
+-- BubbleBoss Tracker v1.6.5
+-- Visual Center Diagnostic
 
 local RunService = game:GetService("RunService")
 local Camera = workspace.CurrentCamera
+local GuiService = game:GetService("GuiService")
 
 local Rayfield = loadstring(game:HttpGet(
     "https://sirius.menu/rayfield"
@@ -10,8 +11,8 @@ local Rayfield = loadstring(game:HttpGet(
 
 local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
-    LoadingTitle = "Snapshot Test",
-    LoadingSubtitle = "v1.6.4",
+    LoadingTitle = "Visual Center Test",
+    LoadingSubtitle = "v1.6.5",
     ConfigurationSaving = {Enabled = false}
 })
 
@@ -26,41 +27,9 @@ local function getBubble()
     end
 end
 
-local latest = nil
-local snapshot = "No snapshot captured"
-
 local diagnostic = Main:CreateParagraph({
-    Title = "Live Measurements",
+    Title = "Visual Center",
     Content = "Searching..."
-})
-
-local saved = Main:CreateParagraph({
-    Title = "Captured Snapshot",
-    Content = snapshot
-})
-
-Main:CreateButton({
-    Name = "Capture Snapshot",
-    Callback = function()
-        if not latest then return end
-
-        snapshot = string.format(
-            "Distance: %.1f studs\nProjected Width: %.1f px\nProjected Height: %.1f px\nCenter X: %.1f\nCenter Y: %.1f\nPart Size: %.2f x %.2f x %.2f",
-            latest.distance,
-            latest.width,
-            latest.height,
-            latest.x,
-            latest.y,
-            latest.sx,
-            latest.sy,
-            latest.sz
-        )
-
-        saved:Set({
-            Title = "Captured Snapshot",
-            Content = snapshot
-        })
-    end
 })
 
 local running = true
@@ -71,7 +40,10 @@ local connection = RunService.RenderStepped:Connect(function()
     local bubble = getBubble()
 
     if not bubble then
-        latest = nil
+        diagnostic:Set({
+            Title = "Visual Center",
+            Content = "Bubble not found"
+        })
         return
     end
 
@@ -104,29 +76,29 @@ local connection = RunService.RenderStepped:Connect(function()
         end
     end
 
-    local center = Camera:WorldToViewportPoint(bubble.Position)
-    local distance = (Camera.CFrame.Position - bubble.Position).Magnitude
+    if count == 0 then
+        diagnostic:Set({
+            Title = "Visual Center",
+            Content = "Bubble behind camera"
+        })
+        return
+    end
 
-    latest = {
-        distance = distance,
-        width = count > 0 and maxX - minX or 0,
-        height = count > 0 and maxY - minY or 0,
-        x = center.X,
-        y = center.Y,
-        sx = bubble.Size.X,
-        sy = bubble.Size.Y,
-        sz = bubble.Size.Z
-    }
+    local centerX = (minX + maxX) / 2
+    local centerY = (minY + maxY) / 2
+
+    local inset = GuiService:GetGuiInset()
+    local tapX = centerX
+    local tapY = centerY + inset.Y
 
     diagnostic:Set({
-        Title = "Live Measurements",
+        Title = "Visual Center",
         Content = string.format(
-            "Distance: %.1f studs\nProjected Width: %.1f px\nProjected Height: %.1f px\nCenter: %.1f, %.1f\nVisible Corners: %d/8",
-            latest.distance,
-            latest.width,
-            latest.height,
-            latest.x,
-            latest.y,
+            "Projected Bounds:\nLeft: %.1f\nRight: %.1f\nTop: %.1f\nBottom: %.1f\n\nVisual Center:\nX: %.1f\nY: %.1f\n\nCorrected Tap Position:\nX: %.1f\nY: %.1f\n\nViewport Inset: %.1f\nVisible Corners: %d/8",
+            minX, maxX, minY, maxY,
+            centerX, centerY,
+            tapX, tapY,
+            inset.Y,
             count
         )
     })
@@ -143,6 +115,6 @@ Main:CreateButton({
 
 Rayfield:Notify({
     Title = "BubbleBoss Tracker",
-    Content = "v1.6.4 loaded!",
+    Content = "v1.6.5 loaded!",
     Duration = 5
 })
