@@ -1,9 +1,17 @@
+
+-- BubbleBoss Tracker | v1.1.0
+
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local VERSION = "v1.1.0"
+local Connections = {}
+local Unloaded = false
+local Enabled = false
 
 local Rayfield = loadstring(game:HttpGet(
     "https://sirius.menu/rayfield"
@@ -11,23 +19,22 @@ local Rayfield = loadstring(game:HttpGet(
 
 local Window = Rayfield:CreateWindow({
     Name = "BubbleBoss Tracker",
-    LoadingTitle = "Target System",
-    LoadingSubtitle = "Detection & Health Monitor",
+    LoadingTitle = "BubbleBoss Tracker",
+    LoadingSubtitle = VERSION,
     ConfigurationSaving = {
         Enabled = false
     }
 })
 
-local Tab = Window:CreateTab("Main", 4483362458)
+local Main = Window:CreateTab("Main", 4483362458)
+local Settings = Window:CreateTab("Settings", 4483362458)
 
-local Enabled = false
-
-local Status = Tab:CreateParagraph({
+local Status = Main:CreateParagraph({
     Title = "Target Status",
     Content = "Disabled"
 })
 
-local Health = Tab:CreateParagraph({
+local Health = Main:CreateParagraph({
     Title = "Target Health",
     Content = "Unknown"
 })
@@ -42,20 +49,21 @@ local function FindTarget()
     local Bubble = Boss:FindFirstChild("Bubble", true)
 
     if not Bubble or not Bubble:IsA("BasePart") then
-        return nil, nil
+        return Boss, nil
     end
 
     return Boss, Bubble
 end
 
 local function ReadHealth()
-    local Gui = PlayerGui:FindFirstChild("BubbleBossGui")
+    local Gui = PlayerGui:FindFirstChild("BubbleBossGui", true)
     if not Gui then return nil end
 
     local Frame = Gui:FindFirstChild("HealthBarFrame", true)
     if not Frame then return nil end
 
     local Display = Frame:FindFirstChild("HealthDisplay", true)
+
     if not Display or not Display:IsA("TextLabel") then
         return nil
     end
@@ -63,51 +71,94 @@ local function ReadHealth()
     return Display.Text
 end
 
-Tab:CreateToggle({
+Main:CreateToggle({
     Name = "Enable Tracker",
     CurrentValue = false,
     Callback = function(Value)
         Enabled = Value
 
         if not Value then
-            Status:Set({Title = "Target Status", Content = "Disabled"})
-            Health:Set({Title = "Target Health", Content = "Unknown"})
+            Status:Set({
+                Title = "Target Status",
+                Content = "Disabled"
+            })
+
+            Health:Set({
+                Title = "Target Health",
+                Content = "Unknown"
+            })
         end
+    end
+})
+
+Settings:CreateParagraph({
+    Title = "Version",
+    Content = VERSION
+})
+
+Settings:CreateButton({
+    Name = "Unload Script",
+    Callback = function()
+        if Unloaded then return end
+
+        Unloaded = true
+        Enabled = false
+
+        for _, Connection in ipairs(Connections) do
+            Connection:Disconnect()
+        end
+
+        table.clear(Connections)
+
+        Rayfield:Destroy()
     end
 })
 
 local Timer = 0
 
-RunService.Heartbeat:Connect(function(Delta)
-    if not Enabled then return end
+table.insert(Connections,
+    RunService.Heartbeat:Connect(function(Delta)
+        if Unloaded or not Enabled then return end
 
-    Timer += Delta
-    if Timer < 0.1 then return end
-    Timer = 0
+        Timer += Delta
+        if Timer < 0.1 then return end
+        Timer = 0
 
-    local Boss, Bubble = FindTarget()
+        local Boss, Bubble = FindTarget()
 
-    if not Boss then
+        if not Boss then
+            Status:Set({
+                Title = "Target Status",
+                Content = "BubbleBoss not found"
+            })
+
+            Health:Set({
+                Title = "Target Health",
+                Content = "Unknown"
+            })
+
+            return
+        end
+
+        if not Bubble then
+            Status:Set({
+                Title = "Target Status",
+                Content = "Bubble not found"
+            })
+
+            return
+        end
+
         Status:Set({
             Title = "Target Status",
-            Content = "BubbleBoss not found"
+            Content = "Target detected: " .. Bubble:GetFullName()
         })
 
         Health:Set({
             Title = "Target Health",
-            Content = "Unknown"
+            Content = ReadHealth() or "Health GUI not found"
         })
+    end)
+)
 
-        return
-    end
-
-    Status:Set({
-        Title = "Target Status",
-        Content = "Target detected: " .. Bubble:GetFullName()
-    })
-
-    Health:Set({
-        Title = "Target Health",
-        Content = ReadHealth() or "Health GUI not found"
-    })
-end)
+print("BubbleBoss Tracker " .. VERSION .. " loaded.")
