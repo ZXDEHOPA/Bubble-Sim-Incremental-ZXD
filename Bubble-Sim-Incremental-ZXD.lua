@@ -1,7 +1,7 @@
 -- BubbleBoss Tracker v1.6.0
 -- Screen Position + Rapid Tap Test
 
-local VERSION = "v1.6.0"
+local VERSION = "v1.9.0"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
