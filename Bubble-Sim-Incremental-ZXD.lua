@@ -1,7 +1,30 @@
--- BubbleBoss Tracker | v1.2.0
+
+-- BubbleBoss Tracker | v1.2.2
+
+local VERSION = "v1.2.2"
+
+-- SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VIM = game:GetService("VirtualInputManager")
+local GuiService = game:GetService("GuiService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+-- STATES
+local running = true
+local autoQuest = false
+local autoTap = false
+local autoBuyCard = false
+
+local shootConnection
+local tapBusy = false
+local touchId = 1
 
 --------------------------------------------------
--- RAYFIELD FIRST
+-- RAYFIELD
 --------------------------------------------------
 
 local Rayfield = loadstring(game:HttpGet(
@@ -17,33 +40,12 @@ local Window = Rayfield:CreateWindow({
         Enabled = false
     },
 
-    Discord = {
-        Enabled = false
-    },
-
+    Discord = { Enabled = false },
     KeySystem = false
 })
 
-local VERSION = "v1.2.0"
-
--- SERVICES
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local VIM = game:GetService("VirtualInputManager")
-local GuiService = game:GetService("GuiService")
-
-local running = true
-local autoQuest = false
-local autoShoot = false
-local autoBuyCard = false
-
-local shootConnection
-local tapBusy = false
-local touchId = 1
-
 --------------------------------------------------
--- REMOTES (NON-BLOCKING LOOKUPS)
+-- REMOTES
 --------------------------------------------------
 
 local Networker
@@ -72,62 +74,6 @@ if Networker then
 end
 
 --------------------------------------------------
--- MAIN REALM
---------------------------------------------------
-
-local MainTab = Window:CreateTab("Main Realm", 4483362458)
-
-MainTab:CreateSection("Quest / Sparkle")
-
-MainTab:CreateToggle({
-    Name = "Auto Start Quest",
-    CurrentValue = false,
-    Flag = "AutoStartQuest",
-
-    Callback = function(Value)
-        autoQuest = Value
-
-        if Value then
-            task.spawn(function()
-                while running and autoQuest do
-                    if QuestRemote then
-                        pcall(function()
-                            QuestRemote:FireServer("StartQuest")
-                        end)
-
-                        task.wait(0.1)
-
-                        for i = 1, 15 do
-                            if not running or not autoQuest then
-                                break
-                            end
-
-                            pcall(function()
-                                QuestRemote:FireServer("SubmitQuest")
-                            end)
-
-                            task.wait(0.05)
-                        end
-                    else
-                        Rayfield:Notify({
-                            Title = "Remote Missing",
-                            Content = "Sparkle Quest remote not found.",
-                            Duration = 4
-                        })
-                        autoQuest = false
-                        break
-                    end
-
-                    task.wait(0.1)
-                end
-            end)
-        end
-    end
-})
-
-MainTab:CreateSection("Ancient Bubble")
-
---------------------------------------------------
 -- BUBBLE DETECTION
 --------------------------------------------------
 
@@ -147,7 +93,11 @@ local function getBubble()
     return nil
 end
 
-local function getBubbleScreenPosition()
+--------------------------------------------------
+-- BUBBLE SCREEN POSITION
+--------------------------------------------------
+
+local function getBubblePosition()
     local camera = workspace.CurrentCamera
     local bubble = getBubble()
 
@@ -178,8 +128,10 @@ local function getBubbleScreenPosition()
 
                 if onScreen then
                     visible = true
+
                     minX = math.min(minX, screen.X)
                     maxX = math.max(maxX, screen.X)
+
                     minY = math.min(minY, screen.Y)
                     maxY = math.max(maxY, screen.Y)
                 end
@@ -198,33 +150,42 @@ local function getBubbleScreenPosition()
 end
 
 --------------------------------------------------
--- AUTO SHOOT
+-- AUTO TAP
 --------------------------------------------------
 
 local function tapScreen(x, y)
-    if tapBusy then return end
+    if tapBusy then
+        return
+    end
+
     tapBusy = true
 
     task.spawn(function()
-        pcall(function()
+        local success = pcall(function()
             VIM:SendTouchEvent(touchId, 0, x, y)
             task.wait(0.04)
             VIM:SendTouchEvent(touchId, 2, x, y)
         end)
 
+        if not success then
+            pcall(function()
+                VIM:SendTouchEvent(touchId, 2, x, y)
+            end)
+        end
+
         tapBusy = false
     end)
 end
 
-local function startAutoShoot()
+local function startAutoTap()
     if shootConnection then
         shootConnection:Disconnect()
     end
 
     local lastTap = 0
 
-    shootConnection = RunService.RenderStepped:Connect(function()
-        if not running or not autoShoot then
+    shootConnection = RunService.Heartbeat:Connect(function()
+        if not running or not autoTap or tapBusy then
             return
         end
 
@@ -232,7 +193,8 @@ local function startAutoShoot()
             return
         end
 
-        local x, y = getBubbleScreenPosition()
+        -- Recalculate position every tap
+        local x, y = getBubblePosition()
 
         if x and y then
             lastTap = os.clock()
@@ -241,16 +203,67 @@ local function startAutoShoot()
     end)
 end
 
+--------------------------------------------------
+-- MAIN REALM
+--------------------------------------------------
+
+local MainTab = Window:CreateTab("Main Realm", 4483362458)
+
+MainTab:CreateSection("Quest / Sparkle")
+
 MainTab:CreateToggle({
-    Name = "Auto Shoot",
+    Name = "Auto Start Quest",
     CurrentValue = false,
-    Flag = "AutoShoot",
+    Flag = "AutoStartQuest",
 
     Callback = function(Value)
-        autoShoot = Value
+        autoQuest = Value
 
         if Value then
-            startAutoShoot()
+            task.spawn(function()
+                while running and autoQuest do
+                    if not QuestRemote then
+                        autoQuest = false
+                        break
+                    end
+
+                    pcall(function()
+                        QuestRemote:FireServer("StartQuest")
+                    end)
+
+                    task.wait(0.1)
+
+                    for i = 1, 15 do
+                        if not running or not autoQuest then
+                            break
+                        end
+
+                        pcall(function()
+                            QuestRemote:FireServer("SubmitQuest")
+                        end)
+
+                        task.wait(0.05)
+                    end
+
+                    task.wait(0.1)
+                end
+            end)
+        end
+    end
+})
+
+MainTab:CreateSection("Ancient Bubble")
+
+MainTab:CreateToggle({
+    Name = "Auto Tap",
+    CurrentValue = false,
+    Flag = "AutoTap",
+
+    Callback = function(Value)
+        autoTap = Value
+
+        if Value then
+            startAutoTap()
         elseif shootConnection then
             shootConnection:Disconnect()
             shootConnection = nil
@@ -277,19 +290,14 @@ SpaceTab:CreateToggle({
         if Value then
             task.spawn(function()
                 while running and autoBuyCard do
-                    if CardRemote then
-                        pcall(function()
-                            CardRemote:FireServer("PurchaseCard")
-                        end)
-                    else
-                        Rayfield:Notify({
-                            Title = "Remote Missing",
-                            Content = "Card System remote not found.",
-                            Duration = 4
-                        })
+                    if not CardRemote then
                         autoBuyCard = false
                         break
                     end
+
+                    pcall(function()
+                        CardRemote:FireServer("PurchaseCard")
+                    end)
 
                     task.wait(0.1)
                 end
@@ -315,8 +323,9 @@ SettingsTab:CreateButton({
     Name = "Unload",
     Callback = function()
         running = false
+
         autoQuest = false
-        autoShoot = false
+        autoTap = false
         autoBuyCard = false
 
         if shootConnection then
@@ -339,11 +348,5 @@ SettingsTab:CreateButton({
 Rayfield:Notify({
     Title = "BubbleBoss Tracker",
     Content = "Loaded successfully! " .. VERSION,
-    Duration = 5,
-    Image = 4483362458
+    Duration = 5
 })
-
-
-
-
-
