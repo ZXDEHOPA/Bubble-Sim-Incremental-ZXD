@@ -292,24 +292,34 @@ SpaceTab:CreateToggle({
     Callback = function(Value)
         autoBuyCard = Value
 
-        if Value then
-            task.spawn(function()
-                while running and autoBuyCard do
-                    if not CardRemote then
-                        autoBuyCard = false
-                        break
-                    end
-
-                    pcall(function()
-                        CardRemote:FireServer("PurchaseCard")
-                    end)
-
-                    task.wait(0.1)
-                end
-            end)
+        if not Value then
+            return
         end
+
+        task.spawn(function()
+            while running and autoBuyCard do
+                local success, err = pcall(function()
+                    local Event = ReplicatedStorage
+                        .Packages
+                        .DataService
+                        .Networker
+                        ._remotes
+                        .CardSystem
+                        .RemoteEvent
+
+                    Event:FireServer("PurchaseCard")
+                end)
+
+                if not success then
+                    warn("[Auto Card Error]:", err)
+                end
+
+                task.wait(0.1)
+            end
+        end)
     end
 })
+
 
 --------------------------------------------------
 -- SETTINGS
