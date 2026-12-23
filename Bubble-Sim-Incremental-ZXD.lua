@@ -182,24 +182,29 @@ local function startAutoTap()
         shootConnection:Disconnect()
     end
 
-    local lastTap = 0
+    local camera = workspace.CurrentCamera
+    local viewport = camera.ViewportSize
+
+    -- Top-right corner
+    local x = viewport.X - 10
+    local y = 10
 
     shootConnection = RunService.Heartbeat:Connect(function()
         if not running or not autoTap or tapBusy then
             return
         end
 
-        if os.clock() - lastTap < 0.05 then
-            return
-        end
+        tapBusy = true
 
-        -- Recalculate position every tap
-        local x, y = getBubblePosition()
+        task.spawn(function()
+            pcall(function()
+                VIM:SendTouchEvent(touchId, 0, x, y)
+                task.wait(1)
+                VIM:SendTouchEvent(touchId, 2, x, y)
+            end)
 
-        if x and y then
-            lastTap = os.clock()
-            tapScreen(x, y)
-        end
+            tapBusy = false
+        end)
     end)
 end
 
